@@ -1,0 +1,11 @@
+langchain
+langchain-core
+langchain-community
+langchain-astradb
+langchain-groq
+langchain-huggingface
+langchain-text-splitters
+sentence-transformers
+pypdf
+python-dotenv
+streamlit
