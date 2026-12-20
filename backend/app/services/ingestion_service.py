@@ -1,59 +1,93 @@
+import hashlib
+import logging
+from datetime import datetime, timezone
+
 from langchain_community.document_loaders import PyPDFLoader
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from langchain_text_splitters import (
-    RecursiveCharacterTextSplitter
+from app.database.store import (
+    DEFAULT_USER_ID,
+    get_vector_store,
+    get_documents_collection,
 )
 
-from langchain_huggingface import HuggingFaceEmbeddings
+logger = logging.getLogger(__name__)
 
-from langchain_astradb import AstraDBVectorStore
-
-from app.core.config import (
-    ASTRA_DB_APPLICATION_TOKEN,
-    ASTRA_DB_API_ENDPOINT,
-    ASTRA_DB_NAMESPACE
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=800,
+    chunk_overlap=150,
 )
 
 
-def ingest_pdf(pdf_path):
+def ingest_pdf(
+    pdf_path: str,
+    filename: str,
+    user_id: str = DEFAULT_USER_ID,
+) -> dict:
 
-    print("Loading PDF...")
+    with open(pdf_path, "rb") as f:
+        raw = f.read()
 
-    loader = PyPDFLoader(pdf_path)
+    # Same user + same file content = same document id (no duplicates)
+    file_hash = hashlib.sha256(raw).hexdigest()[:16]
+    doc_id = f"{user_id}-{file_hash}"
 
-    documents = loader.load()
+    logger.info("Loading PDF: %s", filename)
+    pages = PyPDFLoader(pdf_path).load()
 
-    print("Splitting PDF into chunks...")
+    chunks = []
 
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=800,
-        chunk_overlap=150
-    )
+    for chunk in text_splitter.split_documents(pages):
 
-    chunks = text_splitter.split_documents(documents)
+        if not chunk.page_content.strip():
+            continue
 
-    print(f"Total chunks: {len(chunks)}")
+        chunks.append(
+            Document(
+                page_content=chunk.page_content,
+                metadata={
+                    "source": filename,
+                    "page": int(chunk.metadata.get("page", 0)) + 1,
+                    "doc_id": doc_id,
+                    "user_id": user_id,
+                },
+            )
+        )
 
-    print("Loading HuggingFace embeddings...")
+    if not chunks:
+        raise ValueError(
+            "No readable text found in this PDF. "
+            "It may be a scanned image."
+        )
 
-    embeddings = HuggingFaceEmbeddings(
-        model_name="sentence-transformers/all-MiniLM-L6-v2"
-    )
+    logger.info("Uploading %d chunks to Astra...", len(chunks))
 
-    print("Connecting to AstraDB...")
+    # Fixed ids: re-uploading the same file replaces its chunks
+    ids = [f"{doc_id}-{i}" for i in range(len(chunks))]
+    get_vector_store().add_documents(chunks, ids=ids)
 
-    vector_store = AstraDBVectorStore(
-        collection_name="pdfquery_collection",
-        embedding=embeddings,
-        api_endpoint=ASTRA_DB_API_ENDPOINT,
-        token=ASTRA_DB_APPLICATION_TOKEN,
-        namespace=ASTRA_DB_NAMESPACE
-    )
+    record = {
+        "_id": doc_id,
+        "user_id": user_id,
+        "filename": filename,
+        "pages": len(pages),
+        "chunks": len(chunks),
+        "size": len(raw),
+        "uploaded_at": datetime.now(timezone.utc).isoformat(),
+    }
 
-    print("Uploading documents...")
+    collection = get_documents_collection()
+    collection.delete_one({"_id": doc_id})
+    collection.insert_one(record)
 
-    vector_store.add_documents(chunks)
+    logger.info("PDF ingestion completed: %s", filename)
 
-    print("PDF ingestion completed!")
-
-    return vector_store
+    return {
+        "id": doc_id,
+        "filename": filename,
+        "pages": record["pages"],
+        "chunks": record["chunks"],
+        "size": record["size"],
+        "uploaded_at": record["uploaded_at"],
+    }
