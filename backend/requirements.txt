@@ -145,3 +145,7 @@ wrapt==2.5.2
 xxhash==4.1.0
 yarl==1.25.1
 zstandard==0.26.0
+bcrypt==5.1.0
+email-validator==2.4.0
+PyJWT==2.15.1
+python-dotenv==1.2.4

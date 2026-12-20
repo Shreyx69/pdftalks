@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BrainCircuit,
   Plus,
   MessageSquare,
   FileText,
   Settings,
-  Search,
   Upload,
   Send,
   Menu,
@@ -14,15 +13,66 @@ import {
   Trash2,
   ArrowUpRight,
   Loader2,
+  LogOut,
 } from "lucide-react";
 
 import Markdown from "./Markdown";
+import Auth from "./Auth";
+import {
+  apiFetch,
+  clearToken,
+  describeError,
+  getToken,
+  readError,
+  setToken,
+  setUnauthorizedHandler,
+} from "./api";
 import "./App.css";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8001";
+const HISTORY_LIMIT = 6;
 
-function App() {
+// ---------- helpers ----------
+
+const formatSize = (bytes = 0) =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / 1024 / 1024).toFixed(2)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+const formatDate = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+};
+
+const documentMeta = (doc) =>
+  [
+    `${doc.pages} page${doc.pages === 1 ? "" : "s"}`,
+    formatSize(doc.size),
+    formatDate(doc.uploaded_at),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+const percent = (used, max) =>
+  `${Math.min(100, Math.round((used / Math.max(max, 1)) * 100))}%`;
+
+const barClass = (used, max) =>
+  used >= max ? "full" : used >= max * 0.8 ? "warn" : "";
+
+// ---------- workspace (only shown when signed in) ----------
+
+function Workspace({ user, onLogout }) {
+  const limits = user.limits;
+
   const [documents, setDocuments] = useState([]);
+  const [docsLoading, setDocsLoading] = useState(true);
+  const [selectedDocIds, setSelectedDocIds] = useState([]);
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(false);
@@ -30,6 +80,43 @@ function App() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [error, setError] = useState("");
+  const [online, setOnline] = useState(true);
+  const [questionsToday, setQuestionsToday] = useState(
+    user.usage?.questions_today ?? 0
+  );
+
+  const bottomRef = useRef(null);
+
+  // LOAD DOCUMENTS FROM THE BACKEND
+  const loadDocuments = useCallback(async () => {
+    try {
+      const response = await apiFetch("/api/documents");
+
+      if (!response.ok) {
+        throw new Error(
+          await readError(response, "Could not load your documents.")
+        );
+      }
+
+      const data = await response.json();
+      setDocuments(data.documents || []);
+      setOnline(true);
+    } catch (err) {
+      setOnline(false);
+      setError(describeError(err, "Could not load your documents."));
+    } finally {
+      setDocsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDocuments();
+  }, [loadDocuments]);
+
+  // KEEP THE CHAT SCROLLED TO THE NEWEST MESSAGE
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
 
   // PDF UPLOAD
   const handleUpload = async (event) => {
@@ -41,37 +128,94 @@ function App() {
     setError("");
 
     try {
+      let count = documents.length;
+
       for (const file of files) {
+        if (count >= limits.docs) {
+          throw new Error(
+            `Your ${user.plan} plan allows ${limits.docs} PDFs. Delete one to upload another.`
+          );
+        }
+
+        if (file.size > limits.file_mb * 1024 * 1024) {
+          throw new Error(
+            `${file.name} is larger than ${limits.file_mb} MB.`
+          );
+        }
+
         const formData = new FormData();
         formData.append("file", file);
 
-        const response = await fetch(`${API_URL}/api/upload`, {
+        const response = await apiFetch("/api/upload", {
           method: "POST",
           body: formData,
         });
 
         if (!response.ok) {
-          throw new Error(`Upload failed for ${file.name}`);
+          throw new Error(
+            await readError(response, `Upload failed for ${file.name}`)
+          );
         }
 
-        await response.json();
+        const data = await response.json();
+        count += 1;
 
-        setDocuments((previous) => [
-          ...previous,
-          {
-            id: crypto.randomUUID(),
-            name: file.name,
-            size: file.size,
-            status: "Processed",
-          },
-        ]);
+        if (data.document) {
+          setDocuments((previous) => [
+            data.document,
+            ...previous.filter((doc) => doc.id !== data.document.id),
+          ]);
+        }
       }
     } catch (err) {
-      setError(err.message || "Something went wrong during upload.");
+      setError(describeError(err, "Something went wrong during upload."));
     } finally {
       setUploading(false);
       event.target.value = "";
     }
+  };
+
+  // DELETE DOCUMENT
+  const deleteDocument = async (doc) => {
+    const confirmed = window.confirm(
+      `Delete "${doc.filename}"? It will be removed from your knowledge base.`
+    );
+
+    if (!confirmed) return;
+
+    setError("");
+
+    try {
+      const response = await apiFetch(
+        `/api/documents/${encodeURIComponent(doc.id)}`,
+        { method: "DELETE" }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          await readError(response, "Could not delete the document.")
+        );
+      }
+
+      setDocuments((previous) => previous.filter((d) => d.id !== doc.id));
+      setSelectedDocIds((previous) => previous.filter((id) => id !== doc.id));
+    } catch (err) {
+      setError(describeError(err, "Could not delete the document."));
+    }
+  };
+
+  // CHOOSE WHICH PDFs THE CHAT SEARCHES
+  const toggleDocument = (id) => {
+    setSelectedDocIds((previous) =>
+      previous.includes(id)
+        ? previous.filter((docId) => docId !== id)
+        : [...previous, id]
+    );
+  };
+
+  const chatWithDocument = (id) => {
+    setSelectedDocIds([id]);
+    setActiveTab("chat");
   };
 
   // AI CHAT
@@ -79,6 +223,11 @@ function App() {
     if (!question.trim() || loading) return;
 
     const userQuestion = question.trim();
+
+    const history = messages
+      .filter((message) => !message.isError)
+      .slice(-HISTORY_LIMIT)
+      .map(({ role, content }) => ({ role, content }));
 
     setMessages((previous) => [
       ...previous,
@@ -90,21 +239,26 @@ function App() {
     setError("");
 
     try {
-      const response = await fetch(`${API_URL}/api/chat`, {
+      const response = await apiFetch("/api/chat", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question: userQuestion,
+          doc_ids: selectedDocIds.length ? selectedDocIds : null,
+          history,
         }),
       });
 
       if (!response.ok) {
-        throw new Error("Failed to get AI response.");
+        throw new Error(
+          await readError(response, "Failed to get AI response.")
+        );
       }
 
       const data = await response.json();
+      setOnline(true);
+
+      if (data.usage) setQuestionsToday(data.usage.questions_today);
 
       setMessages((previous) => [
         ...previous,
@@ -115,13 +269,14 @@ function App() {
         },
       ]);
     } catch (err) {
-      setError(err.message || "Unable to connect to the backend.");
+      setError(describeError(err, "Unable to connect to the backend."));
 
       setMessages((previous) => [
         ...previous,
         {
           role: "assistant",
           content: "Something went wrong. Please try again.",
+          isError: true,
         },
       ]);
     } finally {
@@ -137,11 +292,43 @@ function App() {
     setActiveTab("chat");
   };
 
-  // DELETE DOCUMENT
-  const deleteDocument = (id) => {
-    setDocuments((previous) =>
-      previous.filter((doc) => doc.id !== id)
-    );
+  const totalPages = documents.reduce((sum, doc) => sum + (doc.pages || 0), 0);
+
+  // ONE DOCUMENT ROW (dashboard + documents page)
+  const renderDocumentRow = (doc) => (
+    <div className="document-row" key={doc.id}>
+      <FileText size={20} />
+
+      <div className="document-info">
+        <h4>{doc.filename}</h4>
+        <span>{documentMeta(doc)}</span>
+      </div>
+
+      <div className="document-actions">
+        <span className="document-status">Ready</span>
+
+        <button className="doc-ask" onClick={() => chatWithDocument(doc.id)}>
+          <MessageSquare size={13} />
+          Ask
+        </button>
+
+        <button onClick={() => deleteDocument(doc)} title="Delete document">
+          <Trash2 size={17} />
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderDocuments = (limit) => {
+    if (docsLoading) {
+      return <p className="empty-documents">Loading documents...</p>;
+    }
+
+    if (documents.length === 0) {
+      return <p className="empty-documents">No documents uploaded yet.</p>;
+    }
+
+    return documents.slice(0, limit).map(renderDocumentRow);
   };
 
   return (
@@ -207,7 +394,7 @@ function App() {
           <p className="sidebar-label">PREFERENCES</p>
 
           <button
-            className="menu-item"
+            className={`menu-item ${activeTab === "settings" ? "active" : ""}`}
             onClick={() => setActiveTab("settings")}
           >
             <Settings size={18} />
@@ -216,9 +403,35 @@ function App() {
         </div>
 
         <div className="sidebar-bottom">
+
+          <div className="usage-card">
+            <span className="plan-badge">{user.plan} plan</span>
+
+            <div className="usage-row">
+              <span>Questions today</span>
+              <span>{questionsToday}/{limits.questions_per_day}</span>
+            </div>
+            <div className={`usage-bar ${barClass(questionsToday, limits.questions_per_day)}`}>
+              <div style={{ width: percent(questionsToday, limits.questions_per_day) }} />
+            </div>
+
+            <div className="usage-row">
+              <span>PDFs</span>
+              <span>{documents.length}/{limits.docs}</span>
+            </div>
+            <div className={`usage-bar ${barClass(documents.length, limits.docs)}`}>
+              <div style={{ width: percent(documents.length, limits.docs) }} />
+            </div>
+          </div>
+
+          <button className="signout" onClick={onLogout}>
+            <LogOut size={16} />
+            Sign out
+          </button>
+
           <div className="sidebar-status">
-            <span className="status-dot"></span>
-            AI Engine Connected
+            <span className={`status-dot ${online ? "" : "offline"}`}></span>
+            {online ? "AI Engine Connected" : "Backend offline"}
           </div>
 
           <p>Powered by Groq + RAG</p>
@@ -248,11 +461,13 @@ function App() {
 
           <div className="topbar-right">
             <div className="ai-status">
-              <span className="status-dot"></span>
-              AI Online
+              <span className={`status-dot ${online ? "" : "offline"}`}></span>
+              {online ? "AI Online" : "Offline"}
             </div>
 
-            <div className="profile">S</div>
+            <div className="profile" title={user.email}>
+              {user.email.charAt(0).toUpperCase()}
+            </div>
           </div>
 
         </header>
@@ -327,9 +542,9 @@ function App() {
                 </div>
 
                 <div>
-                  <p>Conversations</p>
-                  <h2>{messages.length > 0 ? 1 : 0}</h2>
-                  <span>Current session</span>
+                  <p>Pages indexed</p>
+                  <h2>{totalPages}</h2>
+                  <span>Searchable by AI</span>
                 </div>
               </div>
 
@@ -340,8 +555,10 @@ function App() {
 
                 <div>
                   <p>AI Status</p>
-                  <h2>Online</h2>
-                  <span>RAG engine ready</span>
+                  <h2>{online ? "Online" : "Offline"}</h2>
+                  <span>
+                    {online ? "RAG engine ready" : "Backend unreachable"}
+                  </span>
                 </div>
               </div>
 
@@ -390,7 +607,9 @@ function App() {
                   />
                 </label>
 
-                <small>PDF FILES ONLY</small>
+                <small>
+                  PDF FILES ONLY · MAX {limits.file_mb} MB · {limits.docs} PDFs ON YOUR PLAN
+                </small>
 
               </div>
 
@@ -409,32 +628,7 @@ function App() {
                 </div>
               </div>
 
-              {documents.length === 0 ? (
-                <p className="empty-documents">
-                  No documents uploaded yet.
-                </p>
-              ) : (
-                documents.map((doc) => (
-                  <div className="document-row" key={doc.id}>
-                    <FileText size={20} />
-
-                    <div>
-                      <h4>{doc.name}</h4>
-                      <span>
-                        {(doc.size / 1024 / 1024).toFixed(2)} MB
-                      </span>
-                    </div>
-
-                    <span className="document-status">
-                      {doc.status}
-                    </span>
-
-                    <button onClick={() => deleteDocument(doc.id)}>
-                      <Trash2 size={17} />
-                    </button>
-                  </div>
-                ))
-              )}
+              {renderDocuments(5)}
 
             </div>
 
@@ -484,16 +678,10 @@ function App() {
                     {message.sources?.length > 0 && (
                       <div className="message-sources">
                         <strong>Sources</strong>
-                        {[
-                          ...new Set(
-                            message.sources.map((source) =>
-                              source.split("/").pop()
-                            )
-                          ),
-                        ].map((name) => (
-                          <p key={name}>
+                        {[...new Set(message.sources)].map((source, i) => (
+                          <p key={i}>
                             <FileText size={13} />
-                            {name}
+                            {source}
                           </p>
                         ))}
                       </div>
@@ -509,12 +697,55 @@ function App() {
                 </div>
               )}
 
+              <div ref={bottomRef} />
+
             </div>
+
+            {/* PDF PICKER */}
+
+            {documents.length > 0 && (
+              <div className="doc-picker">
+                <span className="doc-picker-label">Ask in:</span>
+
+                <button
+                  className={`doc-chip ${
+                    selectedDocIds.length === 0 ? "active" : ""
+                  }`}
+                  onClick={() => setSelectedDocIds([])}
+                >
+                  All documents
+                </button>
+
+                {documents.map((doc) => (
+                  <button
+                    key={doc.id}
+                    className={`doc-chip ${
+                      selectedDocIds.includes(doc.id) ? "active" : ""
+                    }`}
+                    onClick={() => toggleDocument(doc.id)}
+                    title={doc.filename}
+                  >
+                    <FileText size={12} />
+                    <span>{doc.filename}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!docsLoading && documents.length === 0 && (
+              <div className="chat-hint">
+                No documents yet.{" "}
+                <button onClick={() => setActiveTab("dashboard")}>
+                  Upload a PDF
+                </button>{" "}
+                first, then ask away.
+              </div>
+            )}
 
             <div className="chat-input-area">
 
               <textarea
-                placeholder="Ask anything about your PDF..."
+                placeholder="Ask anything about your PDFs..."
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 onKeyDown={(e) => {
@@ -528,7 +759,9 @@ function App() {
               <div className="chat-input-footer">
                 <span>
                   <Sparkles size={14} />
-                  Powered by AI
+                  {selectedDocIds.length === 0
+                    ? "Searching all documents"
+                    : `Searching ${selectedDocIds.length} selected`}
                 </span>
 
                 <button
@@ -552,21 +785,7 @@ function App() {
             <h1>Your documents</h1>
             <p>Manage your uploaded PDF files.</p>
 
-            {documents.length === 0 ? (
-              <p className="empty-documents">
-                No documents available.
-              </p>
-            ) : (
-              documents.map((doc) => (
-                <div className="document-row" key={doc.id}>
-                  <FileText size={20} />
-                  <h4>{doc.name}</h4>
-                  <button onClick={() => deleteDocument(doc.id)}>
-                    <Trash2 size={17} />
-                  </button>
-                </div>
-              ))
-            )}
+            {renderDocuments()}
           </section>
         )}
 
@@ -575,13 +794,40 @@ function App() {
         {activeTab === "settings" && (
           <section className="dashboard">
             <h1>Settings</h1>
-            <p>PdfTalks application settings.</p>
+            <p>Your account and plan.</p>
+
+            <div className="settings-card">
+              <h3>Account</h3>
+
+              <div className="account-row">
+                <span>Email</span>
+                <span>{user.email}</span>
+              </div>
+              <div className="account-row">
+                <span>Plan</span>
+                <span>{user.plan}</span>
+              </div>
+              <div className="account-row">
+                <span>PDFs</span>
+                <span>{documents.length} / {limits.docs}</span>
+              </div>
+              <div className="account-row">
+                <span>Questions today</span>
+                <span>{questionsToday} / {limits.questions_per_day}</span>
+              </div>
+              <div className="account-row">
+                <span>Max file size</span>
+                <span>{limits.file_mb} MB</span>
+              </div>
+            </div>
 
             <div className="settings-card">
               <h3>AI Engine</h3>
-              <p>Groq + LangChain + RAG</p>
-              <span className="status-dot"></span>
-              Connected
+              <p>Groq + hybrid search (vector + BM25) + reranking</p>
+              <span
+                className={`status-dot ${online ? "" : "offline"}`}
+              ></span>
+              {online ? "Connected" : "Offline"}
             </div>
           </section>
         )}
@@ -590,6 +836,66 @@ function App() {
 
     </div>
   );
+}
+
+// ---------- app: decides between login screen and workspace ----------
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [booting, setBooting] = useState(() => Boolean(getToken()));
+
+  const logout = useCallback(() => {
+    clearToken();
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(logout);
+  }, [logout]);
+
+  // restore the session on page load
+  useEffect(() => {
+    if (!getToken()) return;
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const response = await apiFetch("/api/auth/me");
+
+        if (response.ok) {
+          if (!cancelled) setUser(await response.json());
+        } else {
+          clearToken();
+        }
+      } catch {
+        /* backend unreachable: fall through to the login screen */
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAuth = ({ token, user: signedInUser }) => {
+    setToken(token);
+    setUser(signedInUser);
+  };
+
+  if (booting) {
+    return (
+      <div className="boot">
+        <Loader2 size={22} className="spin" />
+      </div>
+    );
+  }
+
+  if (!user) return <Auth onAuth={handleAuth} />;
+
+  return <Workspace key={user.id} user={user} onLogout={logout} />;
 }
 
 export default App;

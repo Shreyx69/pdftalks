@@ -997,3 +997,120 @@ button {
 .md ol ul {
   margin: 2px 0 4px;
 }
+/* ===== DOCUMENT PICKER + DOCUMENT ROWS ===== */
+
+.doc-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.doc-picker-label {
+  color: #777;
+  font-size: 11px;
+  margin-right: 4px;
+}
+
+.doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  background: #151515;
+  border: 1px solid #333;
+  color: #aaa;
+  padding: 6px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+}
+
+.doc-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-chip:hover {
+  border-color: #666;
+  color: #fff;
+}
+
+.doc-chip.active {
+  background: #fff;
+  border-color: #fff;
+  color: #000;
+}
+
+.chat-hint {
+  color: #777;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.chat-hint button {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.document-info {
+  min-width: 0;
+}
+
+.document-info h4 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.document-row .document-actions button {
+  margin-left: 0;
+}
+
+.document-row .document-actions .document-status {
+  margin-left: 0;
+}
+
+.document-row .document-actions .doc-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #1c1c1c;
+  border: 1px solid #333;
+  color: #ddd;
+  padding: 6px 11px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+
+.document-row .document-actions .doc-ask:hover {
+  background: #fff;
+  color: #000;
+}
+
+.status-dot.offline {
+  background: #e5534b;
+  box-shadow: 0 0 8px #e5534b66;
+}
+
+@media (max-width: 700px) {
+  .document-row {
+    flex-wrap: wrap;
+  }
+
+  .document-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}
