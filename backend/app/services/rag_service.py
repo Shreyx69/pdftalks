@@ -4,7 +4,8 @@ from functools import lru_cache
 from langchain_groq import ChatGroq
 
 from app.core.config import GROQ_API_KEY
-from app.database.store import DEFAULT_USER_ID, get_vector_store
+from app.database.store import DEFAULT_USER_ID
+from app.services.retrieval import hybrid_search
 
 logging.basicConfig(level=logging.INFO)
 
@@ -102,10 +103,10 @@ def answer_question(
 
         standalone = _standalone_question(llm, question, history or [])
 
-        documents = get_vector_store().similarity_search(
+        documents = hybrid_search(
             standalone,
-            k=TOP_K,
-            filter=_build_filter(user_id, doc_ids),
+            user_id=user_id,
+            doc_ids=doc_ids,
         )
 
         if not documents:

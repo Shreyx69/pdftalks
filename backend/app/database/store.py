@@ -53,3 +53,14 @@ def get_documents_collection():
         database.create_collection(DOCUMENTS_COLLECTION)
 
     return database.get_collection(DOCUMENTS_COLLECTION)
+
+@lru_cache(maxsize=1)
+def get_chunks_collection():
+    client = DataAPIClient(ASTRA_DB_APPLICATION_TOKEN)
+
+    database = client.get_database(
+        ASTRA_DB_API_ENDPOINT,
+        keyspace=ASTRA_DB_NAMESPACE or None,
+    )
+
+    return database.get_collection(VECTOR_COLLECTION)

@@ -5,9 +5,15 @@ import logging
 
 from pathlib import Path
 
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import (
+    APIRouter,
+    UploadFile,
+    File,
+    HTTPException,
+    Depends,
+)
 
-from app.database.store import DEFAULT_USER_ID
+from app.core.security import get_authenticated_user
 from app.services.ingestion_service import ingest_pdf
 
 
@@ -19,7 +25,10 @@ MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
 
 
 @router.post("/upload")
-def upload_pdf(file: UploadFile = File(...)):
+def upload_pdf(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_authenticated_user),
+):
 
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -45,17 +54,31 @@ def upload_pdf(file: UploadFile = File(...)):
             )
 
         temp_dir = tempfile.mkdtemp()
+
         safe_name = Path(file.filename).name
         temp_path = os.path.join(temp_dir, safe_name)
 
         with open(temp_path, "wb") as f:
             f.write(contents)
 
-        logger.info(f"Ingesting PDF: {safe_name}")
+        user_id = current_user["user_id"]
 
-        document = ingest_pdf(temp_path, safe_name, DEFAULT_USER_ID)
+        logger.info(
+            "User %s uploading PDF: %s",
+            user_id,
+            safe_name
+        )
 
-        logger.info(f"PDF processed successfully: {safe_name}")
+        document = ingest_pdf(
+            temp_path,
+            safe_name,
+            user_id
+        )
+
+        logger.info(
+            "PDF processed successfully for user %s",
+            user_id
+        )
 
         return {
             "message": "PDF uploaded and processed successfully",
@@ -67,10 +90,14 @@ def upload_pdf(file: UploadFile = File(...)):
         raise
 
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(
+            status_code=422,
+            detail=str(e)
+        )
 
     except Exception:
         logger.exception("PDF upload failed")
+
         raise HTTPException(
             status_code=500,
             detail="Failed to process PDF."
