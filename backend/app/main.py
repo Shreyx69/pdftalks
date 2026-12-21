@@ -1,58 +1,49 @@
+import logging
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.upload import router as upload_router
+from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
 from app.api.documents import router as documents_router
-from app.api.auth import router as auth_router
+from app.api.upload import router as upload_router
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-# Initialize FastAPI
-app = FastAPI(
-    title="PdfTalks",
-    description="""
-    PdfTalks is an AI-powered PDF Question Answering Platform.
+app = FastAPI(title="PdfTalks API", version="2.0.0")
 
-    Upload your PDF documents and interact with them
-    using Retrieval-Augmented Generation (RAG).
-    """,
-    version="2.0.0"
-)
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+]
+origins += [o.strip().rstrip("/") for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
 
-
-# CORS Configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-
-# Register API routers
-app.include_router(upload_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(documents_router, prefix="/api")
-app.include_router(auth_router, prefix="/api")
+app.include_router(upload_router, prefix="/api")
 
 
-# Home endpoint
 @app.get("/")
-def home():
-    return {
-        "app": "PdfTalks",
-        "message": "Welcome to PdfTalks!",
-        "status": "Running"
-    }
+def root():
+    return {"app": "PdfTalks", "message": "Welcome to PdfTalks!", "status": "Running"}
 
 
-# Health check endpoint
 @app.get("/api/health")
-def health_check():
-    return {"status": "healthy"}
+def health():
+    return {"status": "ok"}

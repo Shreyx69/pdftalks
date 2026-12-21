@@ -1,66 +1,39 @@
-import logging
+from fastapi import APIRouter, Depends, HTTPException
 
-from fastapi import APIRouter, HTTPException
+from app.api.deps import get_current_user
+from app.database.store import get_documents_collection, get_vector_store
 
-from app.database.store import (
-    DEFAULT_USER_ID,
-    get_documents_collection,
-    get_vector_store,
-)
+router = APIRouter(tags=["Documents"])
 
 
-router = APIRouter()
-
-logger = logging.getLogger(__name__)
-
-
-def _public(doc):
+def serialize_document(d: dict) -> dict:
     return {
-        "id": doc["_id"],
-        "filename": doc.get("filename"),
-        "pages": doc.get("pages"),
-        "chunks": doc.get("chunks"),
-        "size": doc.get("size"),
-        "uploaded_at": doc.get("uploaded_at"),
+        "id": d["_id"],
+        "filename": d.get("filename", "document.pdf"),
+        "pages": d.get("pages", 0),
+        "chunks": d.get("chunks", 0),
+        "size": d.get("size", 0),
+        "uploaded_at": d.get("uploaded_at", ""),
     }
 
 
 @router.get("/documents")
-def list_documents():
-
-    collection = get_documents_collection()
-
-    docs = list(
-        collection.find({"user_id": DEFAULT_USER_ID}, limit=100)
-    )
-
-    docs.sort(key=lambda d: d.get("uploaded_at", ""), reverse=True)
-
-    return {"documents": [_public(d) for d in docs]}
+def list_documents(user: dict = Depends(get_current_user)):
+    cursor = get_documents_collection().find({"user_id": user["_id"]})
+    docs = [serialize_document(d) for d in cursor]
+    docs.sort(key=lambda d: d["uploaded_at"] or "", reverse=True)
+    return {"documents": docs}
 
 
 @router.delete("/documents/{doc_id}")
-def delete_document(doc_id: str):
-
+def delete_document(doc_id: str, user: dict = Depends(get_current_user)):
     collection = get_documents_collection()
-
-    doc = collection.find_one(
-        {"_id": doc_id, "user_id": DEFAULT_USER_ID}
-    )
-
+    doc = collection.find_one({"_id": doc_id, "user_id": user["_id"]})
     if not doc:
-        raise HTTPException(
-            status_code=404,
-            detail="Document not found."
-        )
+        raise HTTPException(status_code=404, detail="Document not found")
 
-    ids = [f"{doc_id}-{i}" for i in range(int(doc.get("chunks", 0)))]
-
-    if ids:
-        get_vector_store().delete(ids=ids)
-
+    chunk_ids = [f"{doc_id}-{i}" for i in range(int(doc.get("chunks") or 0))]
+    if chunk_ids:
+        get_vector_store().delete(ids=chunk_ids)
     collection.delete_one({"_id": doc_id})
-
-    logger.info("Deleted document %s", doc_id)
-
     return {"message": "Document deleted", "id": doc_id}
