@@ -1,0 +1,230 @@
+/* ---------- sidebar bottom (plan, usage, sign out) ---------- */
+
+.sidebar {
+  overflow-y: auto;
+}
+
+.sidebar > * {
+  flex-shrink: 0;
+}
+
+.sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sidebar-bottom p {
+  margin-top: 0;
+}
+
+.usage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  background: #121212;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.plan-badge {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: #222;
+  color: #ddd;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.usage-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #999;
+}
+
+.usage-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #262626;
+}
+
+.usage-bar div {
+  height: 100%;
+  background: #55d68b;
+}
+
+.usage-bar.warn div {
+  background: #e8b04b;
+}
+
+.usage-bar.full div {
+  background: #e5534b;
+}
+
+.signout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px;
+  background: transparent;
+  border: 1px solid #333;
+  border-radius: 8px;
+  color: #ccc;
+  font-size: 12px;
+}
+
+.signout:hover {
+  background: #1b1b1b;
+  color: #fff;
+}
+
+/* tighter spacing on short laptop screens */
+@media (max-height: 800px) {
+  .sidebar { padding-top: 18px; padding-bottom: 14px; }
+  .brand { margin-bottom: 20px; }
+  .sidebar-section { margin-top: 20px; }
+  .sidebar-label { margin-bottom: 8px; }
+  .menu-item { padding: 9px 12px; margin-bottom: 2px; }
+  .sidebar-bottom { gap: 8px; padding-top: 12px; }
+}
+
+/* ---------- account menu ---------- */
+
+.account-menu {
+  position: relative;
+}
+
+.account-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 270px;
+  padding: 6px;
+  background: #141414;
+  border: 1px solid #333;
+  border-radius: 12px;
+  box-shadow: 0 16px 40px #000a;
+}
+
+.account-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: #ddd;
+  font-size: 12px;
+  text-align: left;
+}
+
+button.account-item:hover {
+  background: #222;
+}
+
+.account-avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #2c2c2c;
+  font-weight: 700;
+}
+
+.account-email {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-item small {
+  color: #55d68b;
+  font-size: 10px;
+}
+
+.account-divider {
+  height: 1px;
+  margin: 6px 0;
+  background: #2a2a2a;
+}
+
+/* ---------- add-account screen ---------- */
+
+.auth-notice {
+  margin-bottom: 14px;
+  color: #e8b04b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.auth-back {
+  display: block;
+  margin: 14px auto 0;
+  background: none;
+  border: none;
+  color: #ccc;
+  font-size: 13px;
+  text-decoration: underline;
+}
+
+/* ---------- loading screen ---------- */
+
+.boot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  color: #fff;
+}
+
+/* ---------- settings: account details ---------- */
+
+.settings-card {
+  max-width: 640px;
+}
+
+.account-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.account-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.account-row span:first-child {
+  color: #858585;
+}
+
+.account-row span:last-child {
+  color: #f5f5f5;
+  font-weight: 500;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.settings-card .status-dot {
+  margin-top: 0;
+}

@@ -3,7 +3,7 @@ import { BrainCircuit, Loader2 } from "lucide-react";
 
 import { apiFetch, readError, describeError } from "./api";
 
-export default function Auth({ onAuth }) {
+export default function Auth({ onAuth, onCancel, notice }) {
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -79,6 +79,8 @@ export default function Auth({ onAuth }) {
           </button>
         </div>
 
+        {notice && <p className="auth-notice">{notice}</p>}
+
         {error && <div className="auth-error">{error}</div>}
 
         <label className="auth-field">
@@ -115,6 +117,12 @@ export default function Auth({ onAuth }) {
         <p className="auth-note">
           Free plan: 3 PDFs and 20 questions per day.
         </p>
+
+        {onCancel && (
+          <button type="button" className="auth-back" onClick={onCancel}>
+            Back to my account
+          </button>
+        )}
       </form>
     </div>
   );

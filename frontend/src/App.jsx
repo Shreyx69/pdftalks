@@ -18,9 +18,15 @@ import {
 
 import Markdown from "./Markdown";
 import Auth from "./Auth";
+import AccountMenu from "./AccountMenu";
 import {
+  API_URL,
   apiFetch,
   clearToken,
+  getAccounts,
+  removeAccount,
+  removeAllAccounts,
+  saveAccount,
   describeError,
   getToken,
   readError,
@@ -28,6 +34,7 @@ import {
   setUnauthorizedHandler,
 } from "./api";
 import "./App.css";
+import "./sidebar.css";
 
 const HISTORY_LIMIT = 6;
 
@@ -67,7 +74,7 @@ const barClass = (used, max) =>
 
 // ---------- workspace (only shown when signed in) ----------
 
-function Workspace({ user, onLogout }) {
+function Workspace({ user, onLogout, onLogoutAll, onSwitch, onAddAccount }) {
   const limits = user.limits;
 
   const [documents, setDocuments] = useState([]);
@@ -465,9 +472,13 @@ function Workspace({ user, onLogout }) {
               {online ? "AI Online" : "Offline"}
             </div>
 
-            <div className="profile" title={user.email}>
-              {user.email.charAt(0).toUpperCase()}
-            </div>
+            <AccountMenu
+              user={user}
+              onSwitch={onSwitch}
+              onAddAccount={onAddAccount}
+              onLogout={onLogout}
+              onLogoutAll={onLogoutAll}
+            />
           </div>
 
         </header>
@@ -823,7 +834,6 @@ function Workspace({ user, onLogout }) {
 
             <div className="settings-card">
               <h3>AI Engine</h3>
-              <p>Groq + hybrid search (vector + BM25) + reranking</p>
               <span
                 className={`status-dot ${online ? "" : "offline"}`}
               ></span>
@@ -843,8 +853,50 @@ function Workspace({ user, onLogout }) {
 function App() {
   const [user, setUser] = useState(null);
   const [booting, setBooting] = useState(() => Boolean(getToken()));
+  const [addingAccount, setAddingAccount] = useState(false);
+  const [notice, setNotice] = useState("");
 
+  // make another remembered account the active one
+  const switchAccount = useCallback(async (account) => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${account.token}` },
+      });
+
+      if (response.status === 401) {
+        removeAccount(account.id);
+        setNotice(`Your session for ${account.email} expired. Sign in again.`);
+        setAddingAccount(true);
+        return;
+      }
+
+      if (!response.ok) throw new Error();
+
+      const data = await response.json();
+      setToken(account.token);
+      setNotice("");
+      setAddingAccount(false);
+      setUser(data);
+    } catch {
+      window.alert("Could not switch account. Please try again.");
+    }
+  }, []);
+
+  // sign out of the current account, then move to the next one if there is one
   const logout = useCallback(() => {
+    const token = getToken();
+    const current = getAccounts().find((item) => item.token === token);
+
+    if (current) removeAccount(current.id);
+    clearToken();
+    setUser(null);
+
+    const next = getAccounts()[0];
+    if (next) switchAccount(next);
+  }, [switchAccount]);
+
+  const logoutAll = useCallback(() => {
+    removeAllAccounts();
     clearToken();
     setUser(null);
   }, []);
@@ -855,7 +907,8 @@ function App() {
 
   // restore the session on page load
   useEffect(() => {
-    if (!getToken()) return;
+    const token = getToken();
+    if (!token) return;
 
     let cancelled = false;
 
@@ -864,8 +917,10 @@ function App() {
         const response = await apiFetch("/api/auth/me");
 
         if (response.ok) {
-          if (!cancelled) setUser(await response.json());
-        } else {
+          const data = await response.json();
+          saveAccount(token, data);
+          if (!cancelled) setUser(data);
+        } else if (response.status === 401) {
           clearToken();
         }
       } catch {
@@ -882,6 +937,9 @@ function App() {
 
   const handleAuth = ({ token, user: signedInUser }) => {
     setToken(token);
+    saveAccount(token, signedInUser);
+    setNotice("");
+    setAddingAccount(false);
     setUser(signedInUser);
   };
 
@@ -893,9 +951,33 @@ function App() {
     );
   }
 
-  if (!user) return <Auth onAuth={handleAuth} />;
+  if (!user || addingAccount) {
+    return (
+      <Auth
+        onAuth={handleAuth}
+        notice={notice}
+        onCancel={
+          user
+            ? () => {
+                setNotice("");
+                setAddingAccount(false);
+              }
+            : undefined
+        }
+      />
+    );
+  }
 
-  return <Workspace key={user.id} user={user} onLogout={logout} />;
+  return (
+    <Workspace
+      key={user.id}
+      user={user}
+      onLogout={logout}
+      onLogoutAll={logoutAll}
+      onSwitch={switchAccount}
+      onAddAccount={() => setAddingAccount(true)}
+    />
+  );
 }
 
 export default App;

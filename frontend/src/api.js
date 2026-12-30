@@ -26,6 +26,48 @@ export const clearToken = () => {
   }
 };
 
+// ---------- accounts remembered on this browser ----------
+
+const ACCOUNTS_KEY = "pdftalks_accounts";
+
+export const getAccounts = () => {
+  try {
+    const list = JSON.parse(localStorage.getItem(ACCOUNTS_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
+const storeAccounts = (list) => {
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+export const saveAccount = (token, user) => {
+  const account = { id: user.id, email: user.email, name: user.name, token };
+  const list = getAccounts();
+  const index = list.findIndex((item) => item.id === user.id);
+
+  if (index === -1) list.push(account);
+  else list[index] = account;
+
+  storeAccounts(list);
+};
+
+export const removeAccount = (id) =>
+  storeAccounts(getAccounts().filter((item) => item.id !== id));
+
+export const removeAllAccounts = () => storeAccounts([]);
+
+// if another tab switches account, reload so this tab never shows stale data
+window.addEventListener("storage", (event) => {
+  if (event.key === TOKEN_KEY) window.location.reload();
+});
+
 let onUnauthorized = () => {};
 
 export const setUnauthorizedHandler = (handler) => {
@@ -42,7 +84,10 @@ export async function apiFetch(path, options = {}) {
   const response = await fetch(`${API_URL}${path}`, { ...options, headers });
 
   // an expired or invalid token logs the user out
-  if (response.status === 401 && token) onUnauthorized();
+  // (ignored if the user switched account while this request was running)
+  if (response.status === 401 && token && token === getToken()) {
+    onUnauthorized();
+  }
 
   return response;
 }
