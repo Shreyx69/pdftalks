@@ -441,7 +441,6 @@ function Workspace({ user, onLogout, onLogoutAll, onSwitch, onAddAccount }) {
             {online ? "AI Engine Connected" : "Backend offline"}
           </div>
 
-          <p>Powered by Groq + RAG</p>
         </div>
 
       </aside>

@@ -228,3 +228,21 @@ button.account-item:hover {
 .settings-card .status-dot {
   margin-top: 0;
 }
+
+/* ---------- jugnu (firefly) glow on the green status dot ---------- */
+
+.status-dot:not(.offline) {
+  animation: jugnu 1.8s ease-in-out infinite;
+}
+
+@keyframes jugnu {
+  0%, 100% {
+    opacity: 0.45;
+    box-shadow: 0 0 2px #55d68b55;
+  }
+  50% {
+    opacity: 1;
+    background: #9dffc4;
+    box-shadow: 0 0 6px 2px #7dffb0, 0 0 16px 5px #55d68b99;
+  }
+}
