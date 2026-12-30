@@ -466,10 +466,6 @@ function Workspace({ user, onLogout, onLogoutAll, onSwitch, onAddAccount }) {
           </div>
 
           <div className="topbar-right">
-            <div className="ai-status">
-              <span className={`status-dot ${online ? "" : "offline"}`}></span>
-              {online ? "AI Online" : "Offline"}
-            </div>
 
             <AccountMenu
               user={user}
